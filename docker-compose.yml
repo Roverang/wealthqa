@@ -1,0 +1,33 @@
+# Local demonstration only: fixed development password, ports bound to localhost.
+name: wealthqa
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: wealthqa
+      POSTGRES_PASSWORD: wealthqa
+      POSTGRES_DB: wealthqa
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wealthqa"]
+      interval: 3s
+      retries: 20
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://wealthqa:wealthqa@db:5432/wealthqa
+    volumes: ["./backend/qa_results:/srv/qa_results:ro"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 3s
+      retries: 30
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:8080:80"]
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  pgdata:

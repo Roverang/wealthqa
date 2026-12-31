@@ -1,0 +1,13 @@
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+test-results/
+playwright-report/
+.pgdata/
+.pgdata.log
+.pgpassword
+backend/qa_results/
+docs/verification.json

@@ -1,0 +1,527 @@
+{
+  "info": {
+    "name": "WealthQA API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run in order against a seeded database."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/health",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create client",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/clients",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"full_name\": \"Postman Synthetic\", \"email\": \"pm{{run}}@example.test\", \"date_of_birth\": \"1988-02-02\", \"country\": \"SG\", \"risk_profile\": \"GROWTH\", \"id_document_ref\": \"SYN-20000001\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('clientId', pm.response.json().id);",
+              "pm.test('kyc_status = PENDING', () => pm.expect(pm.response.json().kyc_status).to.eql(\"PENDING\"));"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set('run', Date.now());"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Run KYC",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/clients/{{clientId}}/kyc",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('kyc_status = VERIFIED', () => pm.expect(pm.response.json().kyc_status).to.eql(\"VERIFIED\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Open portfolio",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/portfolios",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"client_id\": \"{{clientId}}\", \"name\": \"Postman Portfolio\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('portfolioId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create fund",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/funds",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"code\": \"PM-{{run}}\", \"name\": \"Postman Test Fund\", \"category\": \"Test\", \"management_fee_rate\": \"0.01\", \"min_subscription\": \"1000\", \"initial_nav\": \"10\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('fundId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject below minimum",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"portfolio_id\": \"{{portfolioId}}\", \"fund_id\": \"{{fundId}}\", \"type\": \"SUBSCRIPTION\", \"trade_date\": \"2026-11-02\", \"amount\": \"999.99\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 422', () => pm.response.to.have.status(422));",
+              "pm.test('BELOW_MINIMUM', () => pm.expect(pm.response.json().error.code).to.eql('BELOW_MINIMUM'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject negative amount",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"portfolio_id\": \"{{portfolioId}}\", \"fund_id\": \"{{fundId}}\", \"type\": \"SUBSCRIPTION\", \"trade_date\": \"2026-11-02\", \"amount\": \"-5\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 422', () => pm.response.to.have.status(422));",
+              "pm.test('VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscribe",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pm-sub-{{run}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"portfolio_id\": \"{{portfolioId}}\", \"fund_id\": \"{{fundId}}\", \"type\": \"SUBSCRIPTION\", \"trade_date\": \"2026-11-02\", \"amount\": \"2500.00\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('txnId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Replay is idempotent",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pm-sub-{{run}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"portfolio_id\": \"{{portfolioId}}\", \"fund_id\": \"{{fundId}}\", \"type\": \"SUBSCRIPTION\", \"trade_date\": \"2026-11-02\", \"amount\": \"2500.00\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('same transaction', () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get('txnId'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conflicting replay",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pm-sub-{{run}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"portfolio_id\": \"{{portfolioId}}\", \"fund_id\": \"{{fundId}}\", \"type\": \"SUBSCRIPTION\", \"trade_date\": \"2026-11-02\", \"amount\": \"2600.00\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 409', () => pm.response.to.have.status(409));",
+              "pm.test('IDEMPOTENCY_CONFLICT', () => pm.expect(pm.response.json().error.code).to.eql('IDEMPOTENCY_CONFLICT'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Settle without NAV",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions/{{txnId}}/settle",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 409', () => pm.response.to.have.status(409));",
+              "pm.test('NAV_NOT_AVAILABLE', () => pm.expect(pm.response.json().error.code).to.eql('NAV_NOT_AVAILABLE'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Publish launch NAV",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/funds/{{fundId}}/nav",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"nav_date\": \"2026-11-02\", \"gross_assets\": \"0\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.test('nav_per_unit = 10.000000', () => pm.expect(pm.response.json().nav_per_unit).to.eql(\"10.000000\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Settle",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions/{{txnId}}/settle",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('units = 250.000000', () => pm.expect(pm.response.json().units).to.eql(\"250.000000\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Settle twice",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions/{{txnId}}/settle",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 409', () => pm.response.to.have.status(409));",
+              "pm.test('INVALID_STATE', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_STATE'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Valuation",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/portfolios/{{portfolioId}}/valuation",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('total_market_value = 2500.00', () => pm.expect(pm.response.json().total_market_value).to.eql(\"2500.00\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Redeem too many units",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/transactions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"portfolio_id\": \"{{portfolioId}}\", \"fund_id\": \"{{fundId}}\", \"type\": \"REDEMPTION\", \"trade_date\": \"2026-11-03\", \"units\": \"250.000001\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 422', () => pm.response.to.have.status(422));",
+              "pm.test('INSUFFICIENT_HOLDINGS', () => pm.expect(pm.response.json().error.code).to.eql('INSUFFICIENT_HOLDINGS'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reconcile demo dataset",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/reconciliation/runs",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"dataset\": \"DEMO_DISCREPANCY\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.test('exception_count = 7', () => pm.expect(pm.response.json().exception_count).to.eql(7));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reconcile baseline",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/reconciliation/runs",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"dataset\": \"BASELINE\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.test('exception_count = 0', () => pm.expect(pm.response.json().exception_count).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
